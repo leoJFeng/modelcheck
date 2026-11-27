@@ -121,7 +121,9 @@ export function hlwyEvidence(claimed: string, numbers: number[] | undefined, lan
     .slice(0, 3)
     .map((m) => (lang === "zh" ? `${m.name}（JS ${m.js.toFixed(2)}${m.p >= 0.05 ? "，p ≥ 0.05" : ""}）` : `${m.name} (JS ${m.js.toFixed(2)}${m.p >= 0.05 ? ", p ≥ 0.05" : ""})`))
     .join(lang === "zh" ? "、" : ", ");
-  const out = (p: number) => (p < 0.001 ? "mismatch" : p < 0.05 ? "suspicious" : "match") as Evidence["outcome"];
+  // Suspicious below 0.01, not 0.05: one test at 0.05 calls a genuine model suspicious about 1 run in
+  // 20 (1 in 100 in our simulations of 200 runs), and impostors sit far below 0.001 anyway.
+  const out = (p: number) => (p < 0.001 ? "mismatch" : p < 0.01 ? "suspicious" : "match") as Evidence["outcome"];
   if (refNumbers && refNumbers.length >= 30) {
     const r = distributionTest(numbers.map(String), refNumbers.map(String), 1000, 77);
     return [{ id: "hlwy", outcome: out(r.p), strength: "strong", title: t.title, detail: `${t.ref(fmtP(r.p), jsDivergence(numbers, refNumbers).toFixed(3))} ${t.nearest(near)}` }];
@@ -130,5 +132,5 @@ export function hlwyEvidence(claimed: string, numbers: number[] | undefined, lan
   if (!own.length) return [{ id: "hlwy", outcome: "info", strength: "none", title: t.title, detail: `${t.none(claimed)} ${t.nearest(near)}` }];
   // Several runs of the claimed model: the closest one counts (models are updated between runs).
   const best = ranked.filter((m) => own.some((b) => b.name === m.name)).sort((a, b) => b.p - a.p || a.js - b.js)[0];
-  return [{ id: "hlwy", outcome: out(best.p), strength: "strong", title: t.title, detail: `${t.vs(best.name, best.at, fmtP(best.p), best.js.toFixed(3), numbers.length)} ${t.nearest(near)} ${best.p < 0.05 ? t.stale : ""}`.trim() }];
+  return [{ id: "hlwy", outcome: out(best.p), strength: "strong", title: t.title, detail: `${t.vs(best.name, best.at, fmtP(best.p), best.js.toFixed(3), numbers.length)} ${t.nearest(near)} ${best.p < 0.01 ? t.stale : ""}`.trim() }];
 }

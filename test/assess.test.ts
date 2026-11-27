@@ -7,7 +7,7 @@ import { expectations } from "../src/expect.ts";
 import { assessmentMarkdown } from "../src/report.ts";
 import { fakeCaller, modelA, modelB, type FakeModel } from "./fake.ts";
 
-const run = (m: FakeModel, claimed: string, seed = 3) => collect({ name: "relay", baseUrl: "http://fake", apiKey: "x", model: claimed }, { caller: fakeCaller(m, seed), samples: 5, equalitySamples: 3, concurrency: 8 });
+const run = (m: FakeModel, claimed: string, seed = 3) => collect({ name: "relay", baseUrl: "http://fake", apiKey: "x", model: claimed }, { caller: fakeCaller(m, seed), samples: 5, equalitySamples: 3, concurrency: 8, seed });
 
 test("expectations from the claimed name are conservative", () => {
   assert.deepEqual(expectations("gpt-5"), { vendor: "OpenAI", tools: true, vision: true, reasoning: undefined, quizMin: 11, tier: "large" });

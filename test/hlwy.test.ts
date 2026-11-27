@@ -35,7 +35,7 @@ test("calibration on the bundled data: halves of a run agree, different models n
   assert.equal(rankBaselines(baselinesFor("gpt-6.2-sol")[0].numbers)[0].name, "gpt-6.2-sol");
 });
 
-const run = (m: FakeModel, claimed: string) => collect({ name: "relay", baseUrl: "http://fake", apiKey: "x", model: claimed }, { caller: fakeCaller(m, 9), samples: 5, equalitySamples: 3, hlwySamples: 120, concurrency: 8 });
+const run = (m: FakeModel, claimed: string) => collect({ name: "relay", baseUrl: "http://fake", apiKey: "x", model: claimed }, { caller: fakeCaller(m, 9), samples: 5, equalitySamples: 3, hlwySamples: 120, concurrency: 8, seed: 9 }); // fixed: the job order is shuffled
 
 test("without a reference: the real model fits its public baseline; an impostor does not", async () => {
   const real = assess(await run(modelA, "gpt-6.2-sol"));
