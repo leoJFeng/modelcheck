@@ -1,0 +1,41 @@
+# ModelCheck as a public site (docs/deploy.md). Copy to /etc/systemd/system/, set the origin, then
+#   systemctl daemon-reload && systemctl enable --now modelcheck
+[Unit]
+Description=ModelCheck (public)
+After=network-online.target
+
+[Service]
+User=modelcheck
+WorkingDirectory=/opt/modelcheck/app
+Environment=MODELCHECK_PUBLIC=1
+Environment=MODELCHECK_ORIGIN=https://check.example.com
+Environment=MODELCHECK_SOCKET=/run/modelcheck/http.sock
+Environment=MODELCHECK_C2PATOOL=/usr/local/bin/c2patool
+ExecStart=/usr/bin/node src/server.ts
+Restart=on-failure
+RuntimeDirectory=modelcheck
+RuntimeDirectoryMode=0755
+
+# The checks call whatever address a visitor types: the kernel refuses every destination that is not
+# on the public internet (this machine, private networks, cloud metadata), whatever DNS says.
+# Only the local DNS stub is allowed (allow wins over deny). The proxy connects over the unix socket.
+IPAddressDeny=localhost link-local multicast 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 168.63.129.16/32 fc00::/7
+IPAddressAllow=127.0.0.53/32
+
+# Small and contained: it shares the machine.
+MemoryMax=512M
+CPUQuota=50%
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/opt/modelcheck/app
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

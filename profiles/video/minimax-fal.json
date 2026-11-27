@@ -1,0 +1,57 @@
+{
+ "name": "minimax-fal",
+ "provider": "MiniMax H3 via fal.ai (Azure Foundry)",
+ "samples": 35,
+ "builtAt": "2026-11-27",
+ "c2pa": {
+  "share": 1,
+  "agents": {
+   "fal.ai": 35
+  },
+  "generators": {
+   "fal.ai": 35
+  },
+  "signers": {
+   "fal - Features & Labels Inc.": 35
+  },
+  "models": {},
+  "hashBound": 1
+ },
+ "muxer": {
+  "Lavf63.20.101": 26,
+  "Lavf58.76.100": 9
+ },
+ "x264": {
+  "x264Core": {
+   "163": 9,
+   "165": 26
+  },
+  "crf": {
+   "18.0": 35
+  },
+  "threads": {
+   "15": 5,
+   "26": 30
+  },
+  "bframes": {
+   "0": 35
+  },
+  "keyint": {
+   "48": 35
+  },
+  "me": {
+   "dia": 35
+  },
+  "subme": {
+   "0": 35
+  }
+ },
+ "fps": {
+  "24": 35
+ },
+ "sizes": {
+  "480x832": 30,
+  "832x480": 5
+ },
+ "audio": 1
+}

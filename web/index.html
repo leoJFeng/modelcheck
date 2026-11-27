@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'">
+<title>ModelCheck · 模型真伪检测</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --line:#e3e6ee; --text:#1b1f2a; --muted:#667085; --brand:#2e5bff; --bad:#d92d20; --bad-soft:#fef3f2; --warn:#b54708; --warn-soft:#fffaeb; --ok:#067647; --ok-soft:#ecfdf3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:860px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 12px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .alert { background:var(--bad-soft); border:1px solid #fecdca; color:#7a271a; border-radius:12px; padding:14px 16px; margin-bottom:16px; }
+  .alert b { color:var(--bad); }
+  .alert ul { margin:6px 0 0 18px; padding:0; }
+  label { display:block; font-weight:600; margin:10px 0 4px; font-size:13px; }
+  input, select { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  .seg { display:flex; gap:8px; flex-wrap:wrap; }
+  .seg label { font-weight:400; margin:0; display:flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:8px; padding:6px 10px; cursor:pointer; }
+  .seg input { width:auto; }
+  button { background:var(--brand); color:#fff; border:0; border-radius:8px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .confirm { display:flex; gap:8px; align-items:flex-start; margin:14px 0; font-weight:400; }
+  .confirm input { width:auto; margin-top:4px; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:10px 0 4px; } .bar div { height:100%; background:var(--brand); width:0; transition:width .4s; }
+  .verdict { font-size:20px; font-weight:700; padding:12px 16px; border-radius:10px; margin-bottom:12px; }
+  .v-consistent { background:var(--ok-soft); color:var(--ok); } .v-inconsistent { background:var(--bad-soft); color:var(--bad); } .v-uncertain { background:var(--warn-soft); color:var(--warn); }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { border-top:1px solid var(--line); padding:8px 6px; vertical-align:top; text-align:left; } th { color:var(--muted); font-weight:500; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:5px; background:#eef2ff; color:#3538cd; white-space:nowrap; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; } .actions button { background:#fff; color:var(--text); border:1px solid var(--line); }
+  .hidden { display:none; }
+  .modelrow { display:flex; gap:8px; } .modelrow select, .modelrow input { flex:1; }
+  button.ghost { background:#fff; color:var(--text); border:1px solid var(--line); font-weight:500; padding:8px 12px; white-space:nowrap; }
+  .err { color:var(--bad); margin-top:10px; }
+  footer { color:var(--muted); font-size:12px; text-align:center; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ModelCheck · 模型真伪检测</h1>
+  <p class="sub">检查一个 OpenAI 兼容接口（中转站、代理商）是不是真的在用它声称的模型：拿它跟可信的参照对比。</p>
+
+  <div class="card">
+    <div class="seg" id="kind">
+      <label><input type="radio" name="kind" value="text" checked> 文本大模型（需要测试 key）</label>
+      <label><input type="radio" name="kind" value="video"> 视频文件（Seedance / MiniMax，不需要 key）</label>
+    </div>
+  </div>
+
+  <div class="card hidden" id="video-card">
+    <h2>检查中转站给的视频</h2>
+    <p class="hint" style="margin-top:0">读取视频文件自带的内容凭证（C2PA：谁生成的、哪个模型、谁签的名）、编码指纹和规格，跟官方原件比。<b>不需要 key、不花钱；视频只在你的电脑上分析，不会上传到别处。</b>请用中转站返回的原始文件，不要先剪辑或转码。</p>
+    <label>视频文件（MP4，最大 300 MB）</label>
+    <input type="file" id="v-file" accept="video/mp4,.mp4,.mov">
+    <div class="row">
+      <div><label>声称的厂商</label><select id="v-provider"><option value="seedance">Seedance（字节 / 火山方舟）</option><option value="minimax">MiniMax（海螺）</option><option value="auto">不确定（按凭证识别）</option></select></div>
+      <div><label>声称的型号</label><select id="v-model"></select></div>
+    </div>
+    <div class="row">
+      <div><label>要求的分辨率（可不选）</label><select id="v-res"><option value="">不检查</option><option>480p</option><option>720p</option><option>768p</option><option>1080p</option></select></div>
+      <div><label>要求的时长（秒，可不填）</label><input id="v-sec" type="number" min="1" max="60" step="0.5" placeholder="比如 5"></div>
+    </div>
+    <label>要求有声音吗</label>
+    <div class="seg"><label><input type="radio" name="v-audio" value="" checked> 不检查</label><label><input type="radio" name="v-audio" value="yes"> 要有声音</label><label><input type="radio" name="v-audio" value="no"> 不需要</label></div>
+    <div style="margin-top:14px"><button id="v-go">检查视频</button></div>
+    <div class="err" id="v-err"></div>
+  </div>
+
+  <div id="text-cards">
+  <div class="alert">
+    <b>⚠️ 只用测试 key，用完马上删除。</b>
+    <ul>
+      <li>在平台上<b>专门新建一个 key</b>给这次检测用，并把额度上限设得很低（比如 $1）。不要用你的主 key。</li>
+      <li>被测接口（中转站）能看到你发过去的 key 和全部请求内容。有研究发现，部分中转站会<b>偷用 key、篡改请求</b>。</li>
+      <li>检测一次会发出几百次很短的请求，会消耗少量额度。</li>
+      <li><b>检测结束后，立刻到平台上删除这个 key。</b></li>
+      <li id="where-local">本工具只在你自己的电脑上运行：key 只在检测过程中留在内存里，结束就丢弃，不保存、不上传到别处。</li>
+      <li id="where-public" hidden>这是公开的在线版：key 会经过本站服务器，只在检测过程中留在内存里，不写硬盘、不记日志，检测结束就丢弃。介意的话可以用<span id="src-link">开源版</span>在自己电脑上运行。每人每小时最多检测 10 次。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>1. 被测接口</h2>
+    <div class="row">
+      <div><label>接口地址</label><input id="t-base" placeholder="https://relay.example.com/v1" autocomplete="off"></div>
+      <div><label>接口格式</label><select id="t-api" class="api"></select></div>
+    </div>
+    <label>模型</label>
+    <div class="modelrow">
+      <select id="t-pick" class="pick"></select>
+      <input id="t-model" class="hidden" placeholder="输入模型名" autocomplete="off">
+      <button type="button" class="ghost" id="t-list">从接口读取</button>
+    </div>
+    <div class="hint" id="t-hint"></div>
+    <div class="row">
+      <div><label>测试 key</label><input id="t-key" type="password" placeholder="sk-…（测试专用）" autocomplete="off"></div>
+      <div><label>名称（报告里显示，可不填）</label><input id="t-name" placeholder="某中转站" autocomplete="off"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 参照（真货）</h2>
+    <div class="seg">
+      <label><input type="radio" name="refkind" value="profile" checked> 用已保存的参照档案</label>
+      <label><input type="radio" name="refkind" value="endpoint"> 用官方接口现场采集</label>
+      <label><input type="radio" name="refkind" value="none"> 没有参照，只粗略判断</label>
+    </div>
+    <div id="ref-none" class="hidden hint" style="margin-top:8px">只看被测接口自己：有没有混合路由、身份和功能是否符合声称的模型、基础题是否答得太差、回答是否被截短。<b>抓不到同家族降级（比如用小号模型冒充），也不能证明是真货。</b></div>
+    <div id="ref-profile">
+      <label>参照档案</label><select id="r-profile"></select>
+      <div class="hint">档案保存在项目的 profiles/ 文件夹。没有的话，选「用官方接口现场采集」，采集完会自动保存，下次直接选。</div>
+    </div>
+    <div id="ref-endpoint" class="hidden">
+    <div class="row">
+      <div><label>接口地址</label><input id="r-base" placeholder="https://api.openai.com/v1" autocomplete="off"></div>
+      <div><label>接口格式</label><select id="r-api" class="api"></select></div>
+    </div>
+    <label>模型</label>
+    <div class="modelrow">
+      <select id="r-pick" class="pick"></select>
+      <input id="r-model" class="hidden" placeholder="输入模型名" autocomplete="off">
+      <button type="button" class="ghost" id="r-list">从接口读取</button>
+    </div>
+    <div class="hint" id="r-hint"></div>
+    <div class="row">
+      <div><label>官方测试 key</label><input id="r-key" type="password" placeholder="sk-…（同样用测试 key）" autocomplete="off"></div>
+      <div><label>名称</label><input id="r-name" placeholder="官方" autocomplete="off"></div>
+    </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. 检测深度</h2>
+    <div class="seg" id="depth">
+      <label><input type="radio" name="depth" value="quick"> 快速</label>
+      <label><input type="radio" name="depth" value="standard" checked> 标准</label>
+      <label><input type="radio" name="depth" value="thorough"> 仔细</label>
+    </div>
+    <div class="hint" id="calls"></div>
+    <label>报告语言</label>
+    <div class="seg"><label><input type="radio" name="lang" value="zh" checked> 中文</label><label><input type="radio" name="lang" value="en"> English</label></div>
+    <label class="confirm"><input type="checkbox" id="ok"> 我确认填的是专门为这次检测新建的测试 key，额度上限很低，检测完会马上删除。</label>
+    <button id="go" disabled>开始检测</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  </div>
+
+  <div class="card hidden" id="progress">
+    <h2 id="phase">检测中…</h2>
+    <div class="bar"><div id="barfill"></div></div>
+    <div class="hint" id="count"></div>
+  </div>
+
+  <div class="card hidden" id="result">
+    <div class="verdict" id="verdict"></div>
+    <p id="summary"></p>
+    <table><thead><tr><th></th><th>检查</th><th>证据强度</th><th>说明</th></tr></thead><tbody id="evidence"></tbody></table>
+    <p class="hint">这是统计判断，不是证明。量化部署、模型静默更新、中转站加的系统提示词都会造成合理差异；中转站如果认出检测请求，也可能专门用真模型回答。结论是「不一致」时建议换「仔细」再测一次。</p>
+    <div class="actions">
+      <button id="dl-report">下载报告（Markdown）</button>
+      <button id="dl-target">下载被测档案</button>
+      <button id="dl-ref">下载参照档案</button>
+    </div>
+    <div class="alert" style="margin-top:14px"><b>检测完成：现在就到平台上删除刚才用的测试 key。</b></div>
+  </div>
+
+  <footer>ModelCheck · MIT · 所有探针都是无害题目 · 方法与致谢见 NOTICE.md</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const val = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+let presets = {};
+const VIDEO_MODELS = {
+  seedance: ["doubao-seedance-2-5", "doubao-seedance-2-0", "doubao-seedance-2-0-fast", "doubao-seedance-2-0-mini", "doubao-seedance-1-0-pro"],
+  minimax: ["minimax-h3-max", "minimax-h3-max-turbo", "minimax-h3-base"],
+  auto: [],
+};
+function fillVideoModels() {
+  const list = VIDEO_MODELS[$("v-provider").value];
+  $("v-model").innerHTML = '<option value="">不指定</option>' + list.map((m) => `<option>${m}</option>`).join("");
+}
+$("v-provider").addEventListener("change", fillVideoModels);
+fillVideoModels();
+document.querySelectorAll('input[name="kind"]').forEach((x) => x.addEventListener("change", () => {
+  const video = val("kind") === "video";
+  $("video-card").classList.toggle("hidden", !video);
+  $("text-cards").classList.toggle("hidden", video);
+  $("result").classList.add("hidden");
+}));
+$("v-go").addEventListener("click", async () => {
+  $("v-err").textContent = "";
+  const f = $("v-file").files[0];
+  if (!f) return ($("v-err").textContent = "请选择视频文件");
+  if (f.size > 300 * 1024 * 1024) return ($("v-err").textContent = "文件太大（最大 300 MB）");
+  const q = new URLSearchParams({ provider: $("v-provider").value, model: $("v-model").value, resolution: $("v-res").value, seconds: $("v-sec").value, audio: val("v-audio"), lang: val("lang"), name: f.name });
+  $("v-go").disabled = true;
+  $("v-go").textContent = "分析中…";
+  const r = await fetch(`/api/video?${q}`, { method: "POST", body: f }).then((x) => x.json()).catch(() => ({ error: "连不上本地服务" }));
+  $("v-go").disabled = false;
+  $("v-go").textContent = "检查视频";
+  if (r.error) return ($("v-err").textContent = r.error);
+  last = { report: r.report, video: true, name: f.name };
+  show({ verdict: r, video: true });
+});
+let catalog = [];
+const fetched = { t: [], r: [] };
+const OTHER = "__other__";
+const BASELINE = (id) => catalog.some((g) => g.models.some((m) => m.id === id && m.baseline));
+
+/** The model drop-down: models read from the endpoint first, then the common ones by vendor, then "other". */
+function fillPick(p) {
+  const sel = $(`${p}-pick`);
+  const keep = sel.value;
+  const opt = (id, star) => `<option value="${esc(id)}">${esc(id)}${star ? "　★ 有公开基准" : ""}</option>`;
+  sel.innerHTML =
+    '<option value="">— 选择模型 —</option>' +
+    (fetched[p].length ? `<optgroup label="这个接口提供的（${fetched[p].length}）">${fetched[p].map((m) => opt(m, BASELINE(m))).join("")}</optgroup>` : "") +
+    catalog.map((g) => `<optgroup label="${esc(g.vendor)}">${g.models.map((m) => opt(m.id, m.baseline)).join("")}</optgroup>`).join("") +
+    `<option value="${OTHER}">其他（自己输入）…</option>`;
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  pickChanged(p);
+}
+function pickChanged(p) {
+  const v = $(`${p}-pick`).value;
+  $(`${p}-model`).classList.toggle("hidden", v !== OTHER);
+  const m = model(p);
+  $(`${p}-hint`).textContent = m ? (BASELINE(m) ? "★ 这个模型有公开基准：没有参照也能跟它的基准比。" : "") : "";
+}
+const model = (p) => ($(`${p}-pick`).value === OTHER ? $(`${p}-model`).value.trim() : $(`${p}-pick`).value);
+/** The format follows the address until the user picks one. */
+function baseChanged(p) {
+  const api = $(`${p}-api`);
+  if (api.dataset.touched) return;
+  const host = (() => { try { return new URL($(`${p}-base`).value).host; } catch { return ""; } })();
+  api.value = /(^|\.)anthropic\.com$/.test(host) ? "anthropic" : /generativelanguage\.googleapis\.com$/.test(host) ? "gemini" : "openai";
+}
+async function readModels(p) {
+  const btn = $(`${p}-list`);
+  btn.disabled = true;
+  btn.textContent = "读取中…";
+  const r = await fetch("/api/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base: $(`${p}-base`).value, key: $(`${p}-key`).value, api: $(`${p}-api`).value }) }).then((x) => x.json()).catch(() => ({ error: "连不上本地服务" }));
+  btn.disabled = false;
+  btn.textContent = "从接口读取";
+  if (r.error) return ($(`${p}-hint`).textContent = r.error);
+  fetched[p] = r.models;
+  fillPick(p);
+  $(`${p}-hint`).textContent = `读到 ${r.models.length} 个模型，已放在下拉列表最上面。`;
+}
+for (const p of ["t", "r"]) {
+  $(`${p}-pick`).addEventListener("change", () => pickChanged(p));
+  $(`${p}-model`).addEventListener("input", () => pickChanged(p));
+  $(`${p}-base`).addEventListener("input", () => baseChanged(p));
+  $(`${p}-api`).addEventListener("change", () => ($(`${p}-api`).dataset.touched = "1"));
+  $(`${p}-list`).addEventListener("click", () => readModels(p));
+}
+let last = null;
+
+async function loadProfiles() {
+  const r = await fetch("/api/profiles").then((x) => x.json());
+  presets = r.presets;
+  catalog = r.catalog;
+  if (r.public) {
+    $("where-local").hidden = true;
+    $("where-public").hidden = false;
+    if (r.source) $("src-link").innerHTML = `<a href="${esc(r.source)}" target="_blank" rel="noopener">开源版</a>`;
+  }
+  for (const p of ["t", "r"]) {
+    const api = $(`${p}-api`);
+    if (!api.options.length) api.innerHTML = r.formats.map((f) => `<option value="${f.id}">${esc(f.label)}</option>`).join("");
+    fillPick(p);
+  }
+  const sel = $("r-profile");
+  sel.innerHTML = r.profiles.length ? r.profiles.map((p) => `<option value="${esc(p.file)}">${esc(p.model)} · ${esc(p.endpoint)} · ${esc(p.createdAt.slice(0, 10))}</option>`).join("") : '<option value="">（还没有参照档案）</option>';
+  if (!r.profiles.length && val("refkind") === "profile") document.querySelector('input[name="refkind"][value="none"]').checked = true;
+  refresh();
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+function refresh() {
+  const kind = val("refkind");
+  $("ref-profile").classList.toggle("hidden", kind !== "profile");
+  $("ref-endpoint").classList.toggle("hidden", kind !== "endpoint");
+  $("ref-none").classList.toggle("hidden", kind !== "none");
+  const per = presets[val("depth")] ?? 0;
+  const n = kind === "endpoint" ? per * 2 : per;
+  $("calls").textContent = per ? `大约发出 ${n} 次很短的请求${kind === "endpoint" ? "（参照和被测各一半）" : "（只测被测接口）"}，并发 4 个，通常几分钟。` : "";
+  $("go").disabled = !$("ok").checked;
+}
+document.querySelectorAll('input[name="refkind"], input[name="depth"]').forEach((x) => x.addEventListener("change", refresh));
+$("ok").addEventListener("change", refresh);
+
+$("go").addEventListener("click", async () => {
+  $("err").textContent = "";
+  const kind = val("refkind");
+  const body = {
+    mode: "compare",
+    depth: val("depth"),
+    lang: val("lang"),
+    target: { base: $("t-base").value, model: model("t"), key: $("t-key").value, name: $("t-name").value, api: $("t-api").value },
+    ref: kind === "none" ? { kind } : kind === "profile" ? { kind, profile: $("r-profile").value } : { kind, base: $("r-base").value, model: model("r"), key: $("r-key").value, name: $("r-name").value || "官方", api: $("r-api").value },
+  };
+  $("go").disabled = true;
+  const r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => ({ error: "连不上本地服务" }));
+  // The keys are not needed in the page any more.
+  $("t-key").value = ""; $("r-key").value = "";
+  if (r.error) { $("err").textContent = r.error; refresh(); return; }
+  $("result").classList.add("hidden");
+  $("progress").classList.remove("hidden");
+  poll(r.id);
+});
+
+async function poll(id) {
+  const j = await fetch(`/api/jobs/${id}`).then((x) => x.json()).catch(() => null);
+  if (!j) return setTimeout(() => poll(id), 2000);
+  $("phase").textContent = j.status === "running" ? (j.phase === "reference" ? "正在采集参照接口…" : "正在检测被测接口…") : j.status === "done" ? "完成" : "失败";
+  $("barfill").style.width = `${Math.round((100 * j.done) / Math.max(1, j.total))}%`;
+  $("count").textContent = `${j.done} / ${j.total}`;
+  if (j.status === "running") return setTimeout(() => poll(id), 1500);
+  refresh();
+  if (j.status === "failed") { $("err").textContent = j.error; return; }
+  last = j;
+  show(j);
+  loadProfiles();
+}
+
+const ICON = { match: "✅", mismatch: "❌", suspicious: "⚠️", skipped: "➖", info: "ℹ️" };
+const STRENGTH = { strong: "强证据", medium: "中等证据", weak: "弱证据", none: "参考" };
+const VERDICT = { consistent: "一致", inconsistent: "不一致", uncertain: "存疑", "no-issue": "未发现明显问题（无参照粗判）", suspicious: "可疑（无参照粗判）", "likely-fake": "很可能有问题（无参照粗判）" };
+const VIDEO_VERDICT = { genuine: "官方原件", "no-issue": "未发现问题", suspicious: "可疑", "likely-fake": "很可能不是声称的模型", unknown: "无法判断" };
+const CLS = { consistent: "consistent", inconsistent: "inconsistent", uncertain: "uncertain", "no-issue": "consistent", suspicious: "uncertain", "likely-fake": "inconsistent", genuine: "consistent", unknown: "uncertain" };
+function show(j) {
+  const v = j.verdict ?? j.assessment;
+  $("dl-ref").classList.toggle("hidden", !j.refProfile);
+  $("dl-target").classList.toggle("hidden", !!j.video);
+  document.querySelector("#result .alert").classList.toggle("hidden", !!j.video);
+  $("verdict").className = `verdict v-${CLS[v.verdict]}`;
+  $("verdict").textContent = `结论：${(j.video ? VIDEO_VERDICT : VERDICT)[v.verdict]}（${v.score}/100）`;
+  $("summary").textContent = v.summary + (j.savedAs ? `　参照档案已保存为 profiles/${j.savedAs}` : "");
+  $("evidence").innerHTML = v.evidence.map((e) => `<tr><td>${ICON[e.outcome]}</td><td>${esc(e.title)}</td><td><span class="tag">${STRENGTH[e.strength]}</span></td><td>${esc(e.detail)}</td></tr>`).join("");
+  $("result").classList.remove("hidden");
+  $("progress").classList.add("hidden");
+}
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("dl-report").addEventListener("click", () => last && download(last.video ? `modelcheck-video-${last.name.replace(/\.[^.]+$/, "")}.md` : `modelcheck-${last.targetProfile.model}.md`, last.report, "text/markdown"));
+$("dl-target").addEventListener("click", () => last && download(`target-${last.targetProfile.model}.json`, JSON.stringify(last.targetProfile, null, 1), "application/json"));
+$("dl-ref").addEventListener("click", () => last && download(`reference-${last.refProfile.model}.json`, JSON.stringify(last.refProfile, null, 1), "application/json"));
+loadProfiles();
+</script>
+</body>
+</html>

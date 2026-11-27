@@ -1,0 +1,62 @@
+{
+ "name": "seedance-ark",
+ "provider": "Volcengine Ark (Seedance)",
+ "samples": 40,
+ "builtAt": "2026-11-27",
+ "c2pa": {
+  "share": 1,
+  "agents": {
+   "Volcengine_Ark_CN": 40
+  },
+  "generators": {
+   "c2pa-rs": 40
+  },
+  "signers": {
+   "certificate_center@volcengine.com": 40
+  },
+  "models": {
+   "doubao-seedance-2-5": 40
+  },
+  "hashBound": 1
+ },
+ "muxer": {
+  "Lavf58.76.100": 40
+ },
+ "x264": {
+  "x264Core": {
+   "164": 40
+  },
+  "crf": {
+   "11.0": 40
+  },
+  "threads": {
+   "15": 7,
+   "18": 18,
+   "22": 1,
+   "27": 5,
+   "40": 9
+  },
+  "bframes": {
+   "3": 40
+  },
+  "keyint": {
+   "250": 40
+  },
+  "me": {
+   "hex": 40
+  },
+  "subme": {
+   "2": 40
+  }
+ },
+ "fps": {
+  "24": 40
+ },
+ "sizes": {
+  "854x480": 7,
+  "720x1280": 24,
+  "1280x720": 2,
+  "480x854": 7
+ },
+ "audio": 0.28
+}
