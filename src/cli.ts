@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Endpoint } from "./client.ts";
-import { collect, type Profile } from "./collect.ts";
+import { probe, type Profile } from "./collect.ts";
 import { assess } from "./assess.ts";
 import { compare, type Lang } from "./compare.ts";
 import { assessmentMarkdown, markdown, videoMarkdown } from "./report.ts";
@@ -57,7 +57,9 @@ const options = (label: string) => ({ samples: Number(opt("samples", "20")), equ
 async function main() {
   if (cmd === "profile") {
     const ep = endpoint();
-    const p = await collect(ep, options("probing"));
+    const { profile: p, note } = await probe(ep, options("probing"));
+    if (note) process.stderr.write(`${note}
+`);
     const out = opt("out", path.join("profiles", `${ep.model.replace(/[^\w.-]+/g, "_")}.json`))!;
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, JSON.stringify(p, null, 1));
@@ -70,7 +72,9 @@ async function main() {
     const ref = JSON.parse(fs.readFileSync(refFile, "utf8")) as Profile;
     const lang: Lang = opt("lang", "zh") === "en" ? "en" : "zh";
     const ep = endpoint();
-    const target = await collect(ep, options("probing"));
+    const { profile: target, note } = await probe(ep, { ...options("probing"), lang });
+    if (note) process.stderr.write(`${note}
+`);
     const v = compare(ref, target, lang);
     const md = markdown(ref, target, v, lang);
     const report = opt("report");
@@ -101,7 +105,9 @@ async function main() {
   }
   if (cmd === "assess") {
     const lang: Lang = opt("lang", "zh") === "en" ? "en" : "zh";
-    const target = await collect(endpoint(), options("probing"));
+    const { profile: target, note } = await probe(endpoint(), { ...options("probing"), lang });
+    if (note) process.stderr.write(`${note}
+`);
     const a = assess(target, lang);
     const md = assessmentMarkdown(target, a, lang);
     const report = opt("report");

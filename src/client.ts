@@ -257,3 +257,38 @@ export async function pool<T, R>(items: T[], n: number, fn: (x: T, i: number) =>
   );
   return out;
 }
+
+/** One model, written differently by different relays: dots or dashes (claude-sonnet-5.5 / -5-5), a date suffix. */
+export function sameModel(a: string, b: string) {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/[._\s]+/g, "-").replace(/-(\d{8}|latest)$/, "");
+  return norm(a) === norm(b);
+}
+
+/**
+ * One small call before a run. A wrong model name otherwise means hundreds of failed calls (each retried)
+ * and an empty report. When the call fails and the endpoint lists the same model under another spelling,
+ * the run uses that name; when nothing works, it stops here with the endpoint's error.
+ */
+export async function preflight(ep: Endpoint, lang: "zh" | "en" = "zh", caller: Caller = chat, lister: (ep: Omit<Endpoint, "model">) => Promise<string[]> = listModels): Promise<{ model: string; note?: string }> {
+  const zh = lang === "zh";
+  const req: ChatRequest = { messages: [{ role: "user", content: "Say ok." }], max_tokens: 16 };
+  const r = await caller(ep, req);
+  if (r.ok) return { model: ep.model };
+  let listed: string[] = [];
+  try {
+    listed = await lister(ep);
+  } catch {
+    // no model list: report the call's own error
+  }
+  const alt = listed.find((m) => m !== ep.model && sameModel(m, ep.model));
+  if (alt && (await caller({ ...ep, model: alt }, req)).ok) {
+    return { model: alt, note: zh ? `这个接口里的模型名是 ${alt}（填的是 ${ep.model}），已按 ${alt} 检测。` : `The endpoint names this model ${alt} (you entered ${ep.model}); checked as ${alt}.` };
+  }
+  const why = `${r.status || ""} ${r.error ?? ""}`.trim();
+  const missing = listed.length && !listed.includes(ep.model);
+  throw new Error(
+    zh
+      ? `接口调不通（${why}）。${missing ? `这个接口的模型列表里没有 ${ep.model}：点「从接口读取」，从列表里选。` : "请检查接口地址、key、接口格式和模型名。"}`
+      : `The endpoint does not answer (${why}). ${missing ? `Its model list has no ${ep.model}: use "read from endpoint" and pick from the list.` : "Check the address, key, API format and model name."}`,
+  );
+}

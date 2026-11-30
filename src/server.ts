@@ -16,7 +16,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { collect, plannedCalls, type CollectOptions, type Profile } from "./collect.ts";
+import { plannedCalls, probe, type CollectOptions, type Profile } from "./collect.ts";
 import { assess, type Assessment } from "./assess.ts";
 import { catalogView } from "./catalog.ts";
 import { API_FORMATS, guessFormat, listModels, type ApiFormat } from "./client.ts";
@@ -52,6 +52,8 @@ type Job = {
   refProfile?: Profile;
   targetProfile?: Profile;
   savedAs?: string;
+  /** The model name was corrected to the endpoint's own spelling. */
+  notes?: string[];
 };
 const jobs = new Map<string, Job>();
 let busy = false;
@@ -129,7 +131,9 @@ async function start(body: Record<string, unknown>, client: string): Promise<Job
     };
     try {
       if (refEndpoint) {
-        refProfile = await collect(asEndpoint(refEndpoint), { ...preset, concurrency: 4, onProgress: progress("reference") });
+        const r = await probe(asEndpoint(refEndpoint), { ...preset, lang, concurrency: 4, onProgress: progress("reference") });
+        refProfile = r.profile;
+        if (r.note) (job.notes ??= []).push(r.note);
         offset += perEndpoint;
         if (body.saveRef !== false && !PUBLIC) {
           fs.mkdirSync(PROFILES, { recursive: true });
@@ -140,7 +144,8 @@ async function start(body: Record<string, unknown>, client: string): Promise<Job
       }
       if (refProfile) job.refProfile = refProfile;
       if (target) {
-        const tp = await collect(asEndpoint(target), { ...preset, concurrency: 4, onProgress: progress("target") });
+        const { profile: tp, note } = await probe(asEndpoint(target), { ...preset, lang, concurrency: 4, onProgress: progress("target") });
+        if (note) (job.notes ??= []).push(note);
         target = null; // drop the key
         job.targetProfile = tp;
         if (refProfile) {
@@ -150,6 +155,9 @@ async function start(body: Record<string, unknown>, client: string): Promise<Job
           job.assessment = assess(tp, lang);
           job.report = assessmentMarkdown(tp, job.assessment, lang);
         }
+        if (job.notes) job.report = job.notes.map((n) => `> ${n}
+
+`).join("") + job.report;
       }
       job.status = "done";
     } catch (e) {
@@ -166,7 +174,7 @@ async function start(body: Record<string, unknown>, client: string): Promise<Job
   return job;
 }
 
-const view = (j: Job) => ({ id: j.id, status: j.status, phase: j.phase, done: j.done, total: j.total, error: j.error, verdict: j.verdict, assessment: j.assessment, report: j.report, savedAs: j.savedAs, refProfile: j.refProfile, targetProfile: j.targetProfile });
+const view = (j: Job) => ({ id: j.id, status: j.status, phase: j.phase, done: j.done, total: j.total, error: j.error, verdict: j.verdict, assessment: j.assessment, report: j.report, savedAs: j.savedAs, notes: j.notes, refProfile: j.refProfile, targetProfile: j.targetProfile });
 
 function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8") {
   res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });

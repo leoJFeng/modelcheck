@@ -1,4 +1,4 @@
-import { chat, pool, type Caller, type ChatRequest, type ChatResult, type Endpoint } from "./client.ts";
+import { chat, pool, preflight, type Caller, type ChatRequest, type ChatResult, type Endpoint } from "./client.ts";
 import { CHOICE_PROMPTS, EQUALITY_PROMPTS, IDENTITY_PROMPTS, LOGPROB_PROMPTS, LONG_PROMPTS, QUIZ, TINY_PNG, TOKENIZER_BASE, TOKENIZER_STRINGS, WEATHER_TOOL } from "./probes.ts";
 import { HLWY_PROMPT, HLWY_REQUEST, hlwyNumber } from "./hlwy.ts";
 import { median, normalizeChoice, rng } from "./stats.ts";
@@ -155,4 +155,20 @@ export async function collect(ep: Endpoint, o: CollectOptions = {}): Promise<Pro
       errors: [...new Set(results.filter((r) => !r.ok).map((r) => `${r.status} ${r.error ?? ""}`.slice(0, 160)))].slice(0, 5),
     },
   };
+}
+
+/**
+ * A run as the page and the command line make it: the preflight call (fixes a differently spelled model
+ * name, or stops at once), the probes, then a stop when most calls failed: a report built on no answers
+ * would read "no obvious problem" (an empty token count equals another empty one).
+ */
+export async function probe(ep: Endpoint, o: CollectOptions & { lang?: "zh" | "en" } = {}): Promise<{ profile: Profile; note?: string }> {
+  const zh = (o.lang ?? "zh") === "zh";
+  const { model, note } = await preflight(ep, o.lang, o.caller);
+  const profile = await collect({ ...ep, model }, o);
+  const { calls, failures, errors } = profile.perf;
+  if (calls && failures > calls / 2) {
+    throw new Error(zh ? `检测失败：${calls} 次调用里 ${failures} 次失败，结果不能用（${errors[0] ?? ""}）。` : `Check failed: ${failures} of ${calls} calls failed, no usable result (${errors[0] ?? ""}).`);
+  }
+  return { profile, note };
 }

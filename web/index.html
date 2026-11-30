@@ -258,6 +258,8 @@ for (const p of ["t", "r"]) {
   $(`${p}-base`).addEventListener("input", () => baseChanged(p));
   $(`${p}-api`).addEventListener("change", () => ($(`${p}-api`).dataset.touched = "1"));
   $(`${p}-list`).addEventListener("click", () => readModels(p));
+  // Address and key filled in: read the endpoint's own model names, so the drop-down offers its exact spelling.
+  for (const f of ["base", "key"]) $(`${p}-${f}`).addEventListener("change", () => { if ($(`${p}-base`).value.trim() && $(`${p}-key`).value.trim()) readModels(p); });
 }
 let last = null;
 
@@ -340,7 +342,7 @@ function show(j) {
   document.querySelector("#result .alert").classList.toggle("hidden", !!j.video);
   $("verdict").className = `verdict v-${CLS[v.verdict]}`;
   $("verdict").textContent = `结论：${(j.video ? VIDEO_VERDICT : VERDICT)[v.verdict]}（${v.score}/100）`;
-  $("summary").textContent = v.summary + (j.savedAs ? `　参照档案已保存为 profiles/${j.savedAs}` : "");
+  $("summary").textContent = (j.notes?.length ? j.notes.join(" ") + "　" : "") + v.summary + (j.savedAs ? `　参照档案已保存为 profiles/${j.savedAs}` : "");
   $("evidence").innerHTML = v.evidence.map((e) => `<tr><td>${ICON[e.outcome]}</td><td>${esc(e.title)}</td><td><span class="tag">${STRENGTH[e.strength]}</span></td><td>${esc(e.detail)}</td></tr>`).join("");
   $("result").classList.remove("hidden");
   $("progress").classList.add("hidden");
