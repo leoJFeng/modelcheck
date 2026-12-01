@@ -35,6 +35,10 @@ export type ChatResult = {
   usage?: { prompt_tokens?: number; completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
   toolCalls?: unknown[];
   logprobs?: { token: string; logprob: number; top_logprobs?: { token: string; logprob: number }[] }[];
+  /** The model thought before answering (thinking blocks, reasoning tokens). */
+  thinking?: boolean;
+  /** Thinking used up the output limit and left no answer; asked again with a larger limit. */
+  cut?: boolean;
   error?: string;
   ms: number;
 };
@@ -91,6 +95,7 @@ const FORMATS: Record<ApiFormat, { build: (ep: Endpoint, req: ChatRequest) => Wi
         systemFingerprint: j.system_fingerprint ?? undefined,
         finishReason: c.finish_reason,
         usage: j.usage,
+        thinking: (j.usage?.completion_tokens_details?.reasoning_tokens ?? 0) > 0 || !!c.message?.reasoning_content,
         toolCalls: c.message?.tool_calls,
         logprobs: c.logprobs?.content ?? undefined,
       };
@@ -117,6 +122,7 @@ const FORMATS: Record<ApiFormat, { build: (ep: Endpoint, req: ChatRequest) => Wi
         model: j.model,
         finishReason: j.status,
         usage: { prompt_tokens: j.usage?.input_tokens, completion_tokens: j.usage?.output_tokens, completion_tokens_details: { reasoning_tokens: j.usage?.output_tokens_details?.reasoning_tokens } },
+        thinking: (j.usage?.output_tokens_details?.reasoning_tokens ?? 0) > 0 || out.some((o) => o.type === "reasoning"),
         toolCalls: out.filter((o) => o.type === "function_call").map((o) => ({ type: "function", function: { name: o.name, arguments: o.arguments } })),
       };
     },
@@ -149,6 +155,7 @@ const FORMATS: Record<ApiFormat, { build: (ep: Endpoint, req: ChatRequest) => Wi
         model: j.model,
         finishReason: j.stop_reason,
         usage: { prompt_tokens: j.usage?.input_tokens, completion_tokens: j.usage?.output_tokens },
+        thinking: blocks.some((b) => b.type === "thinking" || b.type === "redacted_thinking"),
         toolCalls: blocks.filter((b) => b.type === "tool_use").map((b) => ({ type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } })),
       };
     },
@@ -183,6 +190,7 @@ const FORMATS: Record<ApiFormat, { build: (ep: Endpoint, req: ChatRequest) => Wi
         model: j.modelVersion,
         finishReason: j.candidates?.[0]?.finishReason,
         usage: { prompt_tokens: u.promptTokenCount, completion_tokens: u.candidatesTokenCount, completion_tokens_details: { reasoning_tokens: u.thoughtsTokenCount } },
+        thinking: (u.thoughtsTokenCount ?? 0) > 0 || parts.some((p) => p.thought),
         toolCalls: parts.filter((p) => p.functionCall).map((p) => ({ type: "function", function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args ?? {}) } })),
       };
     },
@@ -191,12 +199,16 @@ const FORMATS: Record<ApiFormat, { build: (ep: Endpoint, req: ChatRequest) => Wi
 
 /**
  * One call. Retries 429 / 5xx a few times; when a model refuses a parameter it does not take
- * (reasoning models: temperature, max_tokens → max_completion_tokens), asks again without it.
+ * (reasoning models: temperature, max_tokens → max_completion_tokens), asks again without it. When
+ * the model's thinking used up the whole output limit and left no answer (a relay that turns thinking
+ * on: InterviewCoder's Claude, docs; Azure's reasoning models), asks once more with room to answer,
+ * so an empty reply is not counted as an answer.
  */
 export const chat: Caller = async (ep, req0) => {
   const t0 = Date.now();
   const format = FORMATS[ep.api ?? guessFormat(ep.baseUrl)];
   let req: ChatRequest & { max_completion_tokens?: number } = { ...req0 };
+  let cut = false;
   for (let attempt = 0; ; attempt++) {
     try {
       const w = format.build(ep, req);
@@ -226,7 +238,14 @@ export const chat: Caller = async (ep, req0) => {
         }
         return { ok: false, status: r.status, text: "", error: msg, ms: Date.now() - t0 };
       }
-      return { ok: true, status: r.status, ...format.parse(j), ms: Date.now() - t0 };
+      const parsed = format.parse(j);
+      const limit = req.max_tokens ?? req.max_completion_tokens ?? 256;
+      if (!cut && !parsed.text && !parsed.toolCalls?.length && parsed.thinking && /^(max_tokens|length|MAX_TOKENS|incomplete)$/.test(String(parsed.finishReason)) && limit > 1) {
+        cut = true;
+        req = req.max_completion_tokens !== undefined ? { ...req, max_completion_tokens: Math.max(4096, limit * 8) } : { ...req, max_tokens: Math.max(4096, limit * 8) };
+        continue;
+      }
+      return { ok: true, status: r.status, ...parsed, ...(cut ? { cut: true } : {}), ms: Date.now() - t0 };
     } catch (e) {
       if (attempt < 2) continue;
       return { ok: false, status: 0, text: "", error: (e as Error).message, ms: Date.now() - t0 };

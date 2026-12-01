@@ -1,0 +1,79 @@
+{
+ "name": "seedance-ark-2-5-flash",
+ "provider": "Volcengine Ark (Seedance 2.5 flash)",
+ "samples": 10,
+ "builtAt": "2026-12-01",
+ "c2pa": {
+  "share": 1,
+  "agents": {
+   "Volcengine_Ark_CN": 10
+  },
+  "generators": {
+   "c2pa-tool": 10
+  },
+  "signers": {
+   "GlobalSign GCC R45 SMIME CA 2025": 10,
+   "北京火山引擎科技有限公司": 10,
+   "GlobalSign Secure Mail Root R45": 10,
+   "certificate_center@volcengine.com": 10
+  },
+  "models": {
+   "doubao-seedance-2-5-flash": 10
+  },
+  "hashBound": 1
+ },
+ "muxer": {
+  "Lavf58.76.100": 10
+ },
+ "x264": {
+  "x264Core": {
+   "164": 10
+  },
+  "crf": {
+   "11.0": 10
+  },
+  "threads": {
+   "15": 3,
+   "18": 3,
+   "22": 1,
+   "27": 1,
+   "40": 2
+  },
+  "bframes": {
+   "3": 10
+  },
+  "keyint": {
+   "250": 10
+  },
+  "me": {
+   "hex": 10
+  },
+  "subme": {
+   "2": 10
+  }
+ },
+ "fps": {
+  "24": 10
+ },
+ "sizes": {
+  "854x480": 3,
+  "480x854": 3,
+  "1280x720": 2,
+  "720x1280": 2
+ },
+ "audio": 1,
+ "codecs": {
+  "854x480": {
+   "avc1": 3
+  },
+  "480x854": {
+   "avc1": 3
+  },
+  "1280x720": {
+   "avc1": 2
+  },
+  "720x1280": {
+   "avc1": 2
+  }
+ }
+}

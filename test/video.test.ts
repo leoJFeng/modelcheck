@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { decodeCbor } from "../src/video/cbor.ts";
-import { checkVideo, normalizeVideoModel } from "../src/video/check.ts";
+import { checkVideo, codecCheck, normalizeVideoModel, pickFingerprint } from "../src/video/check.ts";
 import { fingerprints } from "../src/video/fingerprint.ts";
 import { inspect } from "../src/video/mp4.ts";
 
@@ -34,11 +34,36 @@ test("model names compare across spellings", () => {
   assert.notEqual(normalizeVideoModel("doubao-seedance-2-0"), normalizeVideoModel("doubao-seedance-2-0-fast"));
 });
 
-test("fingerprints of the two providers ship with the project (built from real originals)", () => {
+test("fingerprints ship with the project (built from real originals); Seedance one per model", () => {
   const names = fingerprints().map((f) => f.name).sort();
-  assert.deepEqual(names, ["minimax-fal", "seedance-ark"]);
+  for (const n of ["minimax-fal", "seedance-ark", "seedance-ark-2-0", "seedance-ark-2-0-fast", "seedance-ark-2-0-mini", "seedance-ark-2-5-flash"]) assert.ok(names.includes(n), n);
   const s = fingerprints().find((f) => f.name === "seedance-ark")!;
-  assert.ok(s.samples >= 30 && s.c2pa.share === 1 && s.x264.crf["11.0"] === s.samples);
+  const h264 = Object.values(s.codecs ?? {}).reduce((n, c) => n + (c.avc1 ?? 0), 0);
+  assert.ok(s.samples >= 30 && s.c2pa.share === 1 && s.x264.crf["11.0"] === h264, "2.5: crf 11 on every H.264 original");
+  assert.equal(s.codecs?.["1920x1080"]?.hvc1, 2, "2.5 1080p originals are HEVC");
+  const v20 = fingerprints().find((f) => f.name === "seedance-ark-2-0")!;
+  assert.ok(v20.x264.crf["20.0"] === v20.samples && v20.x264.me.dia === v20.samples, "2.0: crf 20, me dia");
+});
+
+test("the fingerprint follows the model: 2.0 is never compared with 2.5's; MiniMax has one for all", () => {
+  const all = fingerprints();
+  assert.equal(pickFingerprint(all, "seedance-ark", "doubao-seedance-2-0")?.name, "seedance-ark-2-0");
+  assert.equal(pickFingerprint(all, "seedance-ark", "doubao-seedance-2-5")?.name, "seedance-ark");
+  assert.equal(pickFingerprint(all, "seedance-ark", "doubao-seedance-2-5-flash")?.name, "seedance-ark-2-5-flash");
+  assert.equal(pickFingerprint(all, "seedance-ark", "Seedance 2.0 fast")?.name, "seedance-ark-2-0-fast");
+  assert.equal(pickFingerprint(all, "seedance-ark", "doubao-seedance-1-0-pro"), undefined, "no originals of 1.0: none, not 2.5's");
+  assert.equal(pickFingerprint(all, "minimax-fal", "minimax-h3-max")?.name, "minimax-fal");
+  // A 2.0 original passes against its own originals (crf 20, me dia, subme 1).
+  const file = mp4({ w: 864, h: 496, seconds: 5, audio: true, x264: "me=dia subme=1 bframes=3 keyint=250 crf=20.0" });
+  const v = checkVideo(file, { provider: "seedance", model: "doubao-seedance-2-0" });
+  assert.equal(v.evidence.find((e) => e.id === "encoder")?.outcome, "match");
+});
+
+test("codec: Seedance 2.5 1080p is HEVC; the same size as H.264 was re-encoded", () => {
+  const s = fingerprints().find((f) => f.name === "seedance-ark")!;
+  assert.equal(codecCheck(s, { video: { codec: "hvc1", width: 1920, height: 1080 } })?.outcome, "match");
+  assert.equal(codecCheck(s, { video: { codec: "avc1", width: 1920, height: 1080 } })?.outcome, "suspicious");
+  assert.equal(codecCheck(s, { video: { codec: "avc1", width: 854, height: 480 } }), null, "H.264 at 480p: x264 settings decide");
 });
 
 test("Seedance original as claimed: no problem; the same file sold as 2.0: likely not the claimed model", () => {

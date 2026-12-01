@@ -32,6 +32,42 @@ const PROVIDERS = {
   minimax: { agents: [/fal\.ai/i, /minimax|hailuo/i], signers: [/fal - Features|minimax|hailuo/i], fingerprint: "minimax-fal", label: { zh: "MiniMax（海螺）", en: "MiniMax (Hailuo)" } },
 } as const;
 
+/**
+ * The fingerprint to compare with. Seedance originals differ per model (2.5: crf 11, me hex; 2.0 mini:
+ * crf 20, me dia), so its fingerprints are per model ("seedance-ark" = 2.5, "seedance-ark-2-0-mini" …):
+ * the one whose originals carry the file's model (from its credentials, else the claim). A model
+ * without originals of its own gets none, never another model's. Providers whose originals name no
+ * model (MiniMax through fal.ai) have one fingerprint for all.
+ */
+export function pickFingerprint(all: Fingerprint[], base: string, model: string): Fingerprint | undefined {
+  const own = all.filter((f) => f.name === base || f.name.startsWith(`${base}-`));
+  if (!own.some((f) => Object.keys(f.c2pa.models).length)) return own.find((f) => f.name === base);
+  if (!model) return undefined;
+  const want = normalizeVideoModel(model);
+  return own.find((f) => Object.keys(f.c2pa.models).some((m) => normalizeVideoModel(m) === want));
+}
+
+/**
+ * The video codec against the originals of that size. Seedance 2.5 sends 1080p as 10-bit HEVC and
+ * smaller sizes as H.264, so x264 settings only apply to H.264. Returns null when the x264 comparison
+ * should run instead (an H.264 file where the originals of that size are H.264 too, or no codec data).
+ */
+export function codecCheck(fp: Fingerprint, facts: { video?: { codec: string; width?: number; height?: number } }): { outcome: "match" | "suspicious"; codec: string; size: string; usual: string } | null {
+  const v = facts.video;
+  if (!fp.codecs || !v?.width || !v.height) return null;
+  const size = `${v.width}x${v.height}`;
+  const all = Object.values(fp.codecs).reduce<Record<string, number>>((m, x) => (Object.entries(x).forEach(([k, n]) => (m[k] = (m[k] ?? 0) + n)), m), {});
+  const usualFor = fp.codecs[size] ?? fp.codecs[`${v.height}x${v.width}`];
+  const usual = usualFor ? Object.entries(usualFor).sort((a, b) => b[1] - a[1])[0][0] : undefined;
+  if (v.codec === "avc1" && (!usual || usual === "avc1")) return null;
+  if (usual) return { outcome: usual === v.codec ? "match" : "suspicious", codec: v.codec, size, usual };
+  // A size the originals never had: same codec family as any of them is fine, another is not.
+  return { outcome: all[v.codec] ? "match" : "suspicious", codec: v.codec, size, usual: Object.keys(all).join("/") };
+}
+
+const CODEC: Record<string, string> = { avc1: "H.264", avc3: "H.264", hvc1: "HEVC", hev1: "HEVC", av01: "AV1", vp09: "VP9" };
+const codecName = (c: string) => CODEC[c] ?? c;
+
 /** "doubao-seedance-2-5", "Seedance 2.5", "seedance-2.5-pro" → "seedance-2.5" (family-version), plus the rest. */
 export function normalizeVideoModel(s: string) {
   const t = s.toLowerCase().replace(/^doubao[-_ ]/, "").replace(/[_ ]+/g, "-");
@@ -57,6 +93,10 @@ const T = {
     encOk: (n: number, fp: string) => `${n} 项稳定的编码参数都跟 ${fp} 的官方原件一致。`,
     encBad: (diff: string, fp: string) => `编码参数跟 ${fp} 的官方原件不一样：${diff}。说明视频被重新编码过（中转站处理、加水印或压缩）。`,
     encNone: "没有这家的官方指纹，跳过。",
+    encNoModel: (m: string) => `还没有 ${m} 的官方原件指纹，跳过（不拿别的型号的指纹比）。`,
+    encCodec: (c: { outcome: string; codec: string; size: string; usual: string }, fp: string) =>
+      c.outcome === "match" ? `${c.size} 用的是 ${codecName(c.codec)} 编码，和 ${fp} 的官方原件一致。` : `${c.size} 用的是 ${codecName(c.codec)} 编码，${fp} 的官方原件这个尺寸用的是 ${codecName(c.usual)}：说明视频被重新编码过。`,
+    sizeNew: (size: string, seen: string) => `官方原件样本里没有 ${size} 这个尺寸（见过：${seen}）。可能是新规格，也可能被缩放过，只作参考。`,
     spec: "规格",
     specLine: (got: string, want: string) => `实际 ${got}；要求 ${want}`,
     size: (w: number, h: number) => `${w}×${h}`,
@@ -89,6 +129,10 @@ const T = {
     encOk: (n: number, fp: string) => `All ${n} stable encoder settings match ${fp} originals.`,
     encBad: (diff: string, fp: string) => `Encoder settings differ from ${fp} originals: ${diff}. The video was re-encoded (relay processing, watermark or compression).`,
     encNone: "No fingerprint for this provider; skipped.",
+    encNoModel: (m: string) => `No fingerprint of ${m} originals yet; skipped (never compared with another model's).`,
+    encCodec: (c: { outcome: string; codec: string; size: string; usual: string }, fp: string) =>
+      c.outcome === "match" ? `${c.size} is ${codecName(c.codec)}, like the ${fp} originals.` : `${c.size} is ${codecName(c.codec)}; ${fp} originals of this size are ${codecName(c.usual)}: the video was re-encoded.`,
+    sizeNew: (size: string, seen: string) => `No ${size} among the original samples (seen: ${seen}). A new size, or rescaled; for reference only.`,
     spec: "Specification",
     specLine: (got: string, want: string) => `got ${got}; ordered ${want}`,
     size: (w: number, h: number) => `${w}×${h}`,
@@ -183,10 +227,14 @@ export function checkVideo(bytes: Uint8Array, claim: VideoClaim, lang: Lang = "z
   }
 
   // 3. Encoder fingerprint (settings that never vary between the provider's originals).
-  const fp = composite ? undefined : (o.fingerprints ?? fingerprints()).find((f) => f.name === prov?.fingerprint);
+  const fpModel = facts.c2pa?.models[0] || claim.model || "";
+  const fp = composite || !prov ? undefined : pickFingerprint(o.fingerprints ?? fingerprints(), prov.fingerprint, fpModel);
   if (composite) add("encoder", "skipped", "medium", t.enc, lang === "zh" ? "合成作品会重新编码，编码参数不跟原件比。" : "A cut-together work is re-encoded by design; not compared.");
-  else if (!fp) add("encoder", "skipped", "medium", t.enc, t.encNone);
-  else {
+  else if (!fp) add("encoder", "skipped", "medium", t.enc, fpModel && prov ? t.encNoModel(fpModel) : t.encNone);
+  else if (codecCheck(fp, facts)) {
+    const c = codecCheck(fp, facts)!;
+    add("encoder", c.outcome, "medium", t.enc, t.encCodec(c, fp.name));
+  } else {
     const diffs: string[] = [];
     let checked = 0;
     for (const k of STABLE) {
@@ -228,6 +276,10 @@ export function checkVideo(bytes: Uint8Array, claim: VideoClaim, lang: Lang = "z
         parts.push(t.specLine(t.fps(v.fps), t.fps(Number(top))));
       }
     }
+    // A size never seen in the originals (rescaled? a new option?): noted, not counted against it.
+    const seenSizes = fp ? Object.keys(fp.sizes) : [];
+    const sz = `${v.width}x${v.height}`;
+    if (fp && fp.samples >= 8 && seenSizes.length && !seenSizes.includes(sz) && !seenSizes.includes(`${v.height}x${v.width}`)) add("size", "info", "none", t.spec, t.sizeNew(sz, seenSizes.join("、")));
     if (!parts.length) parts.push(`${t.size(v.width, v.height)}，${facts.seconds ? t.sec(facts.seconds) : ""}，${v.fps ? t.fps(v.fps) : ""}，${facts.audio ? t.hasAudio : t.noAudio}`);
     // A smaller picture or a shorter clip than ordered is measured, not inferred: strong evidence.
     add("spec", bad ? "mismatch" : soft ? "suspicious" : "match", bad ? "strong" : "medium", t.spec, parts.join(lang === "zh" ? "；" : "; "));

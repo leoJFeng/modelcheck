@@ -26,7 +26,7 @@ export type Profile = {
   capabilities: { tools: boolean | null; jsonMode: boolean | null; logprobs: boolean | null; vision: boolean | null; reasoningTokens: boolean | null };
   logprobs: { token: string; logprob: number }[][] | null; // top 5 next tokens, per LOGPROB_PROMPTS
   meta: { models: string[]; systemFingerprints: string[] };
-  perf: { medianMs: number; latencyCv: number; calls: number; failures: number; errors: string[] };
+  perf: { medianMs: number; latencyCv: number; calls: number; failures: number; errors: string[]; thinking?: number; cut?: number };
 };
 
 export type CollectOptions = { samples?: number; equalitySamples?: number; tokenizerRounds?: number; hlwySamples?: number; concurrency?: number; seed?: number; caller?: Caller; onProgress?: (done: number, total: number) => void };
@@ -153,6 +153,9 @@ export async function collect(ep: Endpoint, o: CollectOptions = {}): Promise<Pro
       calls: results.length,
       failures: results.filter((r) => !r.ok).length,
       errors: [...new Set(results.filter((r) => !r.ok).map((r) => `${r.status} ${r.error ?? ""}`.slice(0, 160)))].slice(0, 5),
+      // Calls that thought before answering, and those whose thinking left no room for an answer.
+      thinking: results.filter((r) => r.thinking).length,
+      cut: results.filter((r) => r.cut).length,
     },
   };
 }

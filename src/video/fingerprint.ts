@@ -18,6 +18,9 @@ export type Fingerprint = {
   fps: Record<string, number>;
   sizes: Record<string, number>;
   audio: number; // share with an audio track
+  /** Video codec per picture size ("1920x1080" → { hvc1: 2 }): Seedance 2.5 sends 1080p as 10-bit
+   *  HEVC and smaller sizes as H.264. The x264 settings above come from the H.264 originals only. */
+  codecs?: Record<string, Record<string, number>>;
 };
 
 const bump = (m: Record<string, number>, k: string | number | undefined) => {
@@ -26,7 +29,7 @@ const bump = (m: Record<string, number>, k: string | number | undefined) => {
 };
 
 export function buildFingerprint(name: string, provider: string, facts: VideoFacts[]): Fingerprint {
-  const fp: Fingerprint = { name, provider, samples: facts.length, builtAt: new Date().toISOString().slice(0, 10), c2pa: { share: 0, agents: {}, generators: {}, signers: {}, models: {}, hashBound: 0 }, muxer: {}, x264: {}, fps: {}, sizes: {}, audio: 0 };
+  const fp: Fingerprint = { name, provider, samples: facts.length, builtAt: new Date().toISOString().slice(0, 10), c2pa: { share: 0, agents: {}, generators: {}, signers: {}, models: {}, hashBound: 0 }, muxer: {}, x264: {}, fps: {}, sizes: {}, audio: 0, codecs: {} };
   for (const f of facts) {
     if (f.c2pa) {
       fp.c2pa.share++;
@@ -37,9 +40,14 @@ export function buildFingerprint(name: string, provider: string, facts: VideoFac
       if (f.c2pa.hashBound) fp.c2pa.hashBound++;
     }
     bump(fp.muxer, f.encoder.muxer ?? "none");
-    for (const k of ["x264Core", "crf", "threads", "bframes", "keyint", "me", "subme"] as const) bump((fp.x264[k] ??= {}), f.encoder[k] ?? "none");
+    const codec = f.video?.codec || "?";
+    if (codec === "avc1") for (const k of ["x264Core", "crf", "threads", "bframes", "keyint", "me", "subme"] as const) bump((fp.x264[k] ??= {}), f.encoder[k] ?? "none");
     bump(fp.fps, f.video?.fps);
-    if (f.video?.width && f.video.height) bump(fp.sizes, `${f.video.width}x${f.video.height}`);
+    if (f.video?.width && f.video.height) {
+      const size = `${f.video.width}x${f.video.height}`;
+      bump(fp.sizes, size);
+      bump((fp.codecs![size] ??= {}), codec);
+    }
     if (f.audio) fp.audio++;
   }
   const n = facts.length || 1;

@@ -18,6 +18,9 @@ const T = {
     tokFew: "token 数只有个别不同，可能是版本差异或服务端改写，存疑。",
     tokNone: "接口没有返回 token 用量，无法比较。",
     offset: (n: number) => `被测接口每次请求比参照多 ${n} 个输入 token：可能被加了系统提示词（会多计费，也可能改变回答）。`,
+    thinking: "思考模式",
+    thinkingDiff: (who: string, a: number, b: number, cut: number) =>
+      `${who}打开了思考（${who === "被测接口" ? a : b}% 的回答先思考），另一边${who === "被测接口" ? `只有 ${b}%` : `只有 ${a}%`}：配置不同。思考会改变答案分布、开放题措辞和回答长度，上面这几项的差异可能来自配置而不是换了模型；思考 token 按输出计费。${cut ? `有 ${cut} 次思考用完了输出上限、没有答案，已自动加大上限重问。` : ""}`,
     choices: "自由选择题答案分布",
     choicesDetail: (p: string, worst: string) => `${CHOICE_PROMPTS.length} 道题合并 p = ${p}。差别最大的一题：${worst}`,
     equality: "模型等价性检验（MMD）",
@@ -52,6 +55,9 @@ const T = {
     tokFew: "Only a few counts differ: maybe a version difference or server-side rewriting.",
     tokNone: "No token usage returned; cannot compare.",
     offset: (n: number) => `The endpoint counts ${n} more prompt tokens per request than the reference: probably an added system prompt (billed, and may change answers).`,
+    thinking: "Thinking mode",
+    thinkingDiff: (who: string, a: number, b: number, cut: number) =>
+      `${who} has thinking on (${who === "The endpoint" ? a : b}% of answers think first; the other side ${who === "The endpoint" ? b : a}%): a different configuration. Thinking changes answer distributions, wording and length, so differences above may come from it rather than a different model; thinking tokens are billed as output.${cut ? ` ${cut} times the thinking used up the output limit with no answer; asked again with a larger limit.` : ""}`,
     choices: "Free-choice answer distributions",
     choicesDetail: (p: string, worst: string) => `${CHOICE_PROMPTS.length} questions combined: p = ${p}. Most different: ${worst}`,
     equality: "Model equality test (MMD)",
@@ -117,6 +123,13 @@ export function compare(ref: Profile, target: Profile, lang: Lang = "zh"): Verdi
       const offset = target.tokenizer.base! - ref.tokenizer.base!;
       if (offset > 2 && diff === 0) ev.push({ id: "prompt-offset", outcome: "info", strength: "none", title: t.tokenizer, detail: t.offset(offset), data: { offset } });
     }
+  }
+
+  // Thinking mode: a relay may turn it on (or the reference's vendor may); answers then differ in kind.
+  {
+    const share = (p: Profile) => (p.perf.calls ? Math.round(((p.perf.thinking ?? 0) / p.perf.calls) * 100) : 0);
+    const [a, b] = [share(target), share(ref)];
+    if (Math.abs(a - b) >= 30) ev.push({ id: "thinking", outcome: "info", strength: "none", title: t.thinking, detail: t.thinkingDiff(a > b ? (lang === "zh" ? "被测接口" : "The endpoint") : lang === "zh" ? "参照" : "The reference", a, b, (target.perf.cut ?? 0) + (ref.perf.cut ?? 0)), data: { target: a, ref: b } });
   }
 
   // Mixed routing: a string's prompt token count never changes on one model; if it does between

@@ -1,0 +1,73 @@
+{
+ "name": "seedance-ark-2-0-fast",
+ "provider": "Volcengine Ark (Seedance 2.0 fast)",
+ "samples": 7,
+ "builtAt": "2026-12-01",
+ "c2pa": {
+  "share": 1,
+  "agents": {
+   "Volcengine_Ark_CN": 7
+  },
+  "generators": {
+   "c2pa-tool": 7
+  },
+  "signers": {
+   "GlobalSign GCC R45 SMIME CA 2025": 7,
+   "北京火山引擎科技有限公司": 7,
+   "GlobalSign Secure Mail Root R45": 7,
+   "certificate_center@volcengine.com": 7
+  },
+  "models": {
+   "doubao-seedance-2-0-fast": 7
+  },
+  "hashBound": 1
+ },
+ "muxer": {
+  "Lavf58.76.100": 7
+ },
+ "x264": {
+  "x264Core": {
+   "164": 7
+  },
+  "crf": {
+   "20.0": 7
+  },
+  "threads": {
+   "15": 3,
+   "18": 2,
+   "27": 2
+  },
+  "bframes": {
+   "3": 7
+  },
+  "keyint": {
+   "250": 7
+  },
+  "me": {
+   "dia": 7
+  },
+  "subme": {
+   "1": 7
+  }
+ },
+ "fps": {
+  "24": 7
+ },
+ "sizes": {
+  "864x496": 3,
+  "496x864": 3,
+  "1280x720": 1
+ },
+ "audio": 1,
+ "codecs": {
+  "864x496": {
+   "avc1": 3
+  },
+  "496x864": {
+   "avc1": 3
+  },
+  "1280x720": {
+   "avc1": 1
+  }
+ }
+}

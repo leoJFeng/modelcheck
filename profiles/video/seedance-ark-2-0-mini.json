@@ -1,0 +1,63 @@
+{
+ "name": "seedance-ark-2-0-mini",
+ "provider": "Volcengine Ark (Seedance 2.0 mini)",
+ "samples": 2,
+ "builtAt": "2026-12-01",
+ "c2pa": {
+  "share": 1,
+  "agents": {
+   "Volcengine_Ark_CN": 2
+  },
+  "generators": {
+   "c2pa-tool": 2
+  },
+  "signers": {
+   "GlobalSign GCC R45 SMIME CA 2025": 2,
+   "北京火山引擎科技有限公司": 2,
+   "GlobalSign Secure Mail Root R45": 2,
+   "certificate_center@volcengine.com": 2
+  },
+  "models": {
+   "doubao-seedance-2-0-mini": 2
+  },
+  "hashBound": 1
+ },
+ "muxer": {
+  "Lavf58.76.100": 2
+ },
+ "x264": {
+  "x264Core": {
+   "164": 2
+  },
+  "crf": {
+   "20.0": 2
+  },
+  "threads": {
+   "15": 2
+  },
+  "bframes": {
+   "3": 2
+  },
+  "keyint": {
+   "250": 2
+  },
+  "me": {
+   "dia": 2
+  },
+  "subme": {
+   "1": 2
+  }
+ },
+ "fps": {
+  "24": 2
+ },
+ "sizes": {
+  "864x496": 2
+ },
+ "audio": 1,
+ "codecs": {
+  "864x496": {
+   "avc1": 2
+  }
+ }
+}

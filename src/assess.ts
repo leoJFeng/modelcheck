@@ -65,6 +65,11 @@ export function assess(p: Profile, lang: Lang = "zh"): Assessment {
   const ev: Evidence[] = [];
   const add = (id: string, outcome: Outcome, strength: Strength, title: string, detail: string) => ev.push({ id, outcome, strength, title, detail });
 
+  // Thinking mode on (a relay may switch it on): worth knowing, it is billed and changes answers.
+  const thinkPct = p.perf.calls ? Math.round(((p.perf.thinking ?? 0) / p.perf.calls) * 100) : 0;
+  if (thinkPct >= 30)
+    add("thinking", "info", "none", lang === "zh" ? "思考模式" : "Thinking mode", lang === "zh" ? `${thinkPct}% 的回答先思考再作答（思考 token 按输出计费）。${p.perf.cut ? `有 ${p.perf.cut} 次思考用完了输出上限、没有答案，已自动加大上限重问。` : ""}如果声称的模型本身不默认思考，说明接口改了配置。` : `${thinkPct}% of answers think first (billed as output).${p.perf.cut ? ` ${p.perf.cut} times the thinking used up the output limit with no answer; asked again with a larger limit.` : ""} If the claimed model does not think by default, the endpoint changed its configuration.`);
+
   // Mixed routing: needs no reference.
   const rounds = p.tokenizer.rounds ?? [];
   if (rounds.length < 2) add("mixing", "skipped", "strong", t.mixing, t.skipped);
